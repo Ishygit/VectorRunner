@@ -25,23 +25,6 @@ public class GravityZone : MonoBehaviour
     [SerializeField] private float _radius = 5f;
     [SerializeField] private bool _affectPlayerOnly = true;
 
-    // Core/Physics/GravityCalculator.cs
-    // This makes it unity triggered and not physics triggered
-    // Applies results via rigidbody2D
-   public static class GravityCalculator
-   {
-      public static Vector2D CalculateDirectional(Vector2D direction, float strength)
-      {
-         return direction.Normalized * strength;
-      }
-
-      public static Vector2D CalculateRadial(Vector2D source, Vector2D target, float strength)
-      {
-         Vector2D dir = source - target;
-         return dir.Normalized * strength;
-      }
-   }
-
     private void OnTriggerEnter2D(Collider2D other)
     {
         if (_affectPlayerOnly && !other.CompareTag("Player"))
@@ -71,10 +54,10 @@ public class GravityZone : MonoBehaviour
         Rigidbody2D rb = other.GetComponent<Rigidbody2D>();
         if (rb != null)
         {
-            // Apply gravity force (core system)
-            Vector2 gravityDir = GetGravityDirectionAt(other.transform.position);
-            Vector2 gravityForce = gravityDir * _gravityStrength * rb.mass;
-            rb.AddForce(gravityForce, ForceMode2D.Force);
+            // Apply gravity force (core system) using engine-agnostic calculator
+            Vector2D gravityDir = GetGravityDirectionAt(other.transform.position).ToVector2D();
+            Vector2D gravityForce = GravityCalculator.Linear(gravityDir, _gravityStrength, rb.mass);
+            rb.AddForce(gravityForce.ToUnityVector2(), ForceMode2D.Force);
         }
     }
 

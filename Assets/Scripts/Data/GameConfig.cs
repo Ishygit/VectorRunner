@@ -39,6 +39,16 @@ public class GameConfig : ScriptableObject
     [Tooltip("Maximum velocity magnitude")]
     public float MaxVelocity = 50.0f;
 
+    [Header("Ground Detection")]
+    [Tooltip("Size of the ground check box cast")]
+    public Vector2 GroundCheckSize = new Vector2(0.5f, 0.1f);
+    
+    [Tooltip("Distance to check for ground")]
+    public float GroundCheckDistance = 0.1f;
+    
+    [Tooltip("Layer mask for ground objects")]
+    public LayerMask GroundLayer = -1;
+
     [Header("Performance Settings")]
     [Tooltip("Enable physics interpolation for smooth movement")]
     public bool UseInterpolation = true;

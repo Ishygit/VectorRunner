@@ -75,11 +75,16 @@ public class PlayerController : MonoBehaviour, IEventListener<GravityReversedEve
             _currentGravity = -_config.BaseGravity;
         }
 
-        // Configure Unity physics
+        // Configure Unity physics for precision
         _rigidbody.gravityScale = 0f; // Manual gravity control (core system)
         _rigidbody.interpolation = _config != null && _config.UseInterpolation 
             ? RigidbodyInterpolation2D.Interpolate 
             : RigidbodyInterpolation2D.None;
+        
+        // Enforce precision controls - prevent Unity from adding unwanted forces
+        _rigidbody.drag = 0f; // No linear drag (we handle friction manually)
+        _rigidbody.angularDrag = 0f; // No angular drag (2D platformer, no rotation)
+        _rigidbody.collisionDetectionMode = CollisionDetectionMode2D.Continuous; // Prevent tunneling
     }
 
     private void InitializeStateMachine()
@@ -101,16 +106,38 @@ public class PlayerController : MonoBehaviour, IEventListener<GravityReversedEve
 
     private void Update()
     {
+        // Update() handles frame-rate dependent operations:
+        // - Input (polled every frame)
+        // - State machine logic (behavior, not physics)
+        // - Visual updates (smooth rendering)
+        // 
+        // WHY: Separating Update() from FixedUpdate() prevents:
+        // - Reading velocity in Update, writing in FixedUpdate (timing mismatch)
+        // - Double syncing per frame (jitter, inconsistent state)
+        // - Non-deterministic state transitions
+        
         HandleInput();
-        UpdateModel();
         _stateMachine.Update();
         UpdateView();
     }
 
     private void FixedUpdate()
     {
+        // FixedUpdate() handles physics-rate operations:
+        // - Apply forces (gravity, impulses)
+        // - Clamp velocity (safety limits)
+        // - Sync model from physics (single source of truth)
+        // - Ground detection (physics-based)
+        //
+        // WHY: All physics operations happen at fixed timestep for:
+        // - Deterministic behavior
+        // - Consistent state transitions
+        // - Precision (no timing-dependent calculations)
+        
         ApplyGravity();
         UpdateModelFromPhysics();
+        CheckGrounded();
+        UpdateStateFromGrounded();
     }
 
     private void HandleInput()
@@ -184,22 +211,19 @@ public class PlayerController : MonoBehaviour, IEventListener<GravityReversedEve
     private void ApplyGravity()
     {
         // Apply gravity force (core system - gravity manipulation)
-        Vector2D gravityForce = new Vector2D(0, _currentGravity) * _model.Mass;
-        _physics.AddForce(gravityForce);
+        // Uses engine-agnostic GravityCalculator for testability and composability
+        Vector2D gravity = GravityCalculator.Linear(
+            Vector2D.Down,
+            _currentGravity,
+            _model.Mass
+        );
+        _physics.AddForce(gravity);
     }
 
-    private void UpdateModel()
+    private void UpdateStateFromGrounded()
     {
-        // Sync model with physics state
-        _model.Position = _physics.GetPosition();
-        _model.Velocity = _physics.GetVelocity();
-        _model.UpdateFacingDirection();
-        _model.RecordVelocity();
-
-        // Check grounded status (Unity-specific collision detection)
-        CheckGrounded();
-
         // Update state based on grounded status
+        // Called from FixedUpdate() to ensure deterministic state transitions
         if (_model.IsGrounded && _stateMachine.IsInState<PlayerAirborneState>())
         {
             _stateMachine.TransitionTo<PlayerGroundedState>();
@@ -212,7 +236,12 @@ public class PlayerController : MonoBehaviour, IEventListener<GravityReversedEve
 
     private void UpdateModelFromPhysics()
     {
-        // Sync model from physics (FixedUpdate)
+        // Sync model from physics (FixedUpdate - single source of truth)
+        // WHY: Only sync in FixedUpdate to prevent:
+        // - Reading velocity in Update, writing in FixedUpdate (timing mismatch)
+        // - Double syncing per frame (jitter, inconsistent state)
+        // - Non-deterministic facing direction updates
+        
         _model.Position = _physics.GetPosition();
         Vector2D velocity = _physics.GetVelocity();
 
@@ -224,14 +253,36 @@ public class PlayerController : MonoBehaviour, IEventListener<GravityReversedEve
         }
         
         _model.Velocity = velocity;
+        _model.UpdateFacingDirection();
+        _model.RecordVelocity();
     }
 
     private void CheckGrounded()
     {
-        // Unity-specific collision detection
-        // This is the only place we use Unity Physics2D directly
-        float raycastDistance = 0.1f;
-        RaycastHit2D hit = Physics2D.Raycast(_rigidbody.position, Vector2.down, raycastDistance);
+        // Production-quality ground detection using BoxCast
+        // WHY BoxCast over Raycast:
+        // - More reliable (checks area, not just point)
+        // - Prevents false positives from small gaps
+        // - Config-driven (tunable size, distance, layer)
+        // - Layer mask support (only check ground layer)
+        //
+        // Called from FixedUpdate() for deterministic physics-based detection
+        
+        if (_config == null)
+        {
+            _model.IsGrounded = false;
+            return;
+        }
+
+        RaycastHit2D hit = Physics2D.BoxCast(
+            _rigidbody.position,
+            _config.GroundCheckSize,
+            0f,
+            Vector2.down,
+            _config.GroundCheckDistance,
+            _config.GroundLayer
+        );
+        
         _model.IsGrounded = hit.collider != null;
     }
 
